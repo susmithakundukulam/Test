@@ -13,11 +13,13 @@ import { FormsModule } from '@angular/forms';
   styleUrls: ['./contact-search.component.css']
 })
 export class ContactSearchComponent implements OnInit, OnDestroy {
-
+columnNames: string[] = [];
   
    // CSV source URL.
-  csvUrl = 'https://raw.githubusercontent.com/susmithakundukulam/Test/refs/heads/main/contacts_15000.csv';
-  
+  // csvUrl = 'https://raw.githubusercontent.com/susmithakundukulam/Test/refs/heads/main/contacts_15000.csv';
+  // csvUrl = 'https://raw.githubusercontent.com/susmithakundukulam/Test/refs/heads/main/custom_directory.csv';
+  csvUrl = 'https://raw.githubusercontent.com/susmithakundukulam/Test/refs/heads/main/contacts_20000_more.csv';
+
   downloading = false;
 
   // All contacts are loaded from the service.
@@ -41,6 +43,7 @@ export class ContactSearchComponent implements OnInit, OnDestroy {
   // Emits search text changes.
   private searchInput$ = new Subject<string>();
 
+  schemaVersion = '0.0';
 constructor(
     private contactService: LocalContactSearchService,
     @Inject(PLATFORM_ID) private platformId: Object
@@ -71,11 +74,16 @@ ngOnInit(): void {
 
     this.loadExistingContacts();
 
+
 }
 
 // Read previously downloaded contacts from IndexedDB.
 // Load previously downloaded contacts from IndexedDB.
 private async loadExistingContacts(): Promise<void> {
+
+  const version = await this.contactService.checkDatabaseVersion();
+
+console.log('Opened DB version:', version);
 
     console.log('LOAD EXISTING CONTACTS STARTED');
 
@@ -168,9 +176,9 @@ private async loadExistingContacts(): Promise<void> {
     }
 
     const totalStartTime = performance.now();
-
     console.log('CONTACT REFRESH BUTTON CLICKED');
     console.log('Started at:', new Date().toLocaleString());
+
 
     this.downloading = true;
     this.errorMessage = '';
@@ -178,13 +186,22 @@ private async loadExistingContacts(): Promise<void> {
     try {
 
       // Step 1: Download CSV and save it into IndexedDB.
-      await this.contactService.downloadAndRefreshContacts(this.csvUrl.trim());
+      const version =
+      await this.contactService.downloadAndRefreshContacts(
+        this.csvUrl.trim()
+      );
+
+      this.schemaVersion = version.toFixed(1);
+
 
       // Step 2: Read the saved contacts from IndexedDB.
       const loadStartTime = performance.now();
+      console.log('Reading data from IndexDB');
+
 
       this.contacts =
         await this.contactService.loadContactsIntoMemory();
+      this.columnNames = this.contacts.length > 0 ? Object.keys(this.contacts[0]).filter( key => key.toLowerCase() !== 'id') : [];
 
       const memoryLoadTime = performance.now() - loadStartTime;
 

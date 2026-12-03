@@ -3,42 +3,59 @@
 
     <h2>Contact Directory</h2>
 
-    <label for="csvUrl">CSV URL</label>
+    <!-- CSV URL input -->
+    <div class="csv-download-section">
 
-    <input type="url" id="csvUrl" [(ngModel)]="csvUrl" placeholder="Enter CSV URL" [disabled]="downloading"/>
+        <label for="csvUrl">CSV URL</label>
 
-    <!-- Download Contacts Button -->
-    <button
-        type="button"
-        (click)="downloadContacts()"
-        [disabled]="downloading">
+        <input
+            type="url"
+            id="csvUrl"
+            [(ngModel)]="csvUrl"
+            placeholder="Enter CSV URL"
+            [disabled]="downloading"
+        />
 
-        {{ downloading ? 'Downloading...' : 'Download Contacts' }}
+        <!-- Download Contacts Button -->
+        <button
+            type="button"
+            (click)="downloadContacts()"
+            [disabled]="downloading || !csvUrl.trim()"
+        >
+            {{ downloading ? 'Downloading...' : 'Download Contacts' }}
+        </button>
 
-    </button>
+    </div>
 
     <!-- Error message -->
     @if (errorMessage) {
-        <p class="error-message">{{ errorMessage }}</p>
+        <p class="error-message">
+            {{ errorMessage }}
+        </p>
     }
 
-    <!-- Display contacts after download -->
-    <!-- @if (contacts.length > 0) { -->
+    <!-- Contact section -->
+    @if (contacts.length > 0) {
 
         <!-- Search Box -->
         <div class="search-box">
+
             <input
                 type="text"
-                placeholder="Search by name or phone number..."
+                placeholder="Search across all columns..."
                 [value]="searchText"
                 (input)="onSearchChange($any($event.target).value)"
             />
 
             @if (searchText) {
-                <button type="button" (click)="clearSearch()">
+                <button
+                    type="button"
+                    (click)="clearSearch()"
+                >
                     Clear
                 </button>
             }
+
         </div>
 
         <!-- Contact Count -->
@@ -50,47 +67,78 @@
             }
         </p>
 
-        <!-- Contacts Table -->
-        <table class="contact-table">
+        <!-- Dynamic Contacts Table -->
+        @if (columnNames.length > 0) {
 
-            <thead>
-                <tr>
-                    <th>Name</th>
-                    <th>Phone Number</th>
-                </tr>
-            </thead>
+            <div class="table-container">
 
-            <tbody>
+                <table class="contact-table">
 
-                @if (searchText.trim()) {
-
-                    @for (contact of filteredContacts; track contact.id) {
+                    <!-- Dynamic Table Headers -->
+                    <thead>
                         <tr>
-                            <td>{{ contact.name }}</td>
-                            <td>{{ contact.phone }}</td>
+                            @for (column of columnNames; track column) {
+                                <th>{{ column }}</th>
+                            }
                         </tr>
-                    }
+                    </thead>
 
-                    @if (filteredContacts.length === 0) {
-                        <tr>
-                            <td colspan="2">No contacts found.</td>
-                        </tr>
-                    }
+                    <tbody>
 
-                } @else {
+                        <!-- When searching -->
+                        @if (searchText.trim()) {
 
-                    @for (contact of contacts; track contact.id) {
-                        <tr>
-                            <td>{{ contact.name }}</td>
-                            <td>{{ contact.phone }}</td>
-                        </tr>
-                    }
+                            @for (contact of filteredContacts; track contact.id) {
 
-                }
+                                <tr>
+                                    @for (column of columnNames; track column) {
+                                        <td>{{ contact[column] }}</td>
+                                    }
+                                </tr>
 
-            </tbody>
-        </table>
+                            }
 
-    <!-- } -->
+                            <!-- No search results -->
+                            @if (filteredContacts.length === 0) {
+
+                                <tr>
+                                    <td [attr.colspan]="columnNames.length">
+                                        No contacts found.
+                                    </td>
+                                </tr>
+
+                            }
+
+                        } @else {
+
+                            <!-- Show all contacts when search is empty -->
+                            @for (contact of contacts; track contact.id) {
+
+                                <tr>
+                                    @for (column of columnNames; track column) {
+                                        <td>{{ contact[column] }}</td>
+                                    }
+                                </tr>
+
+                            }
+
+                        }
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        }
+
+    } @else {
+
+        <!-- No contacts available -->
+        @if (!downloading) {
+            <p>No contacts available. Please enter a CSV URL and download contacts.</p>
+        }
+
+    }
 
 </div>

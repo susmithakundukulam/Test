@@ -10,6 +10,8 @@ import { Contact, ContactMetadata } from './contact-search.model';
 })
 export class LocalContactSearchService extends Dexie {
 
+    columnNames: string[] = [];
+
     // Store actual contacts.
     contacts!: Table<Contact, number>;
 
@@ -23,65 +25,30 @@ export class LocalContactSearchService extends Dexie {
     // Keep contacts in memory for repeated searches.
     private cachedContacts: Contact[] = [];
 
+    private schemaVersion = 0;
+
+
     constructor(private http: HttpClient) {
+        super('UnityCustomUsersDB_V4');
 
-        // Use a completely separate IndexedDB database.
-        super('UnityContactSearchDB');
 
-        // Define the new database structure.
-        this.version(1).stores({
-            contacts: '++id, name, phone',
+        this.version(0.1).stores({
+            contacts: '++id',
             metadata: 'key'
         });
+
+        
+        console.log('Database name:', this.name);
+console.log('Database version:', this.verno);
     }
 
-    // Initialize contacts when the application starts.
-    // Load existing data and refresh CSV if required.
-    // async initializeContacts(): Promise<Contact[]> {
-
-    //     // Read existing contacts from IndexedDB.
-    //     let storedContacts = await this.contacts.toArray();
-
-    //     // Find the last successful CSV refresh time.
-    //     const lastRefresh = await this.metadata.get('lastCsvRefresh');
-
-    //     // Determine whether a CSV download is required.
-    //     const shouldRefresh =
-    //         storedContacts.length === 0 ||
-    //         !lastRefresh ||
-    //         Date.now() - lastRefresh.value >= this.refreshInterval;
-
-    //     if (shouldRefresh) {
-
-    //         try {
-
-    //             // Download and save the latest CSV.
-    //             await this.downloadAndSaveCsv();
-
-    //             // Read the updated contacts.
-    //             storedContacts = await this.contacts.toArray();
-
-    //         } catch (error) {
-
-    //             // If the download fails, continue using existing data.
-    //             console.error('CSV refresh failed:', error);
-
-    //             // If no existing contacts are available, propagate the error.
-    //             if (storedContacts.length === 0) {
-    //                 throw error;
-    //             }
-    //         }
-    //     }
-
-    //     // Keep contacts in memory for fast searching.
-    //     this.cachedContacts = storedContacts;
-
-    //     return this.cachedContacts;
-    // }
+    get currentSchemaVersion(): string {
+        return this.schemaVersion.toFixed(1);
+    }
 
     // Download the CSV, parse it, and replace the contacts in IndexedDB.
     // Benchmark each stage so we can identify performance bottlenecks.
-    private async downloadAndSaveCsv(csvUrl: string): Promise<void> {
+    private async downloadAndSaveCsv(csvUrl: string): Promise<number> {
 
         // Record the starting time of the complete refresh operation.
         const totalStartTime = performance.now();
@@ -100,10 +67,10 @@ export class LocalContactSearchService extends Dexie {
 
             // Download CSV as text and retain the HTTP response headers.
             const response = await firstValueFrom(
-            this.http.get(freshUrl, {
-                responseType: 'text',
-                observe: 'response'
-            })
+                this.http.get(freshUrl, {
+                    responseType: 'text',
+                    observe: 'response'
+                })
             );
 
             // Calculate how long the HTTP request took.
@@ -138,22 +105,29 @@ export class LocalContactSearchService extends Dexie {
 
             const parseStartTime = performance.now();
 
-            // Convert CSV text into contact objects.
-            const newContacts = this.parseCsv(csv);
+            // 2. Extract headers (excluding CSV ID)
+            const rows = csv.trim().split(/\r?\n/);
+
+            const headers = rows[0]
+                .split(',')
+                .map(header => header.trim())
+                .filter(header => header.toLowerCase() !== 'id');
+
+            // 3. Parse contacts using your existing parser
+            const parsedContacts = this.parseCsv(csv);
+
+            // 4. Update schema version
+            const version = await this.updateDatabaseVersion(headers);
 
             const parseTime = performance.now() - parseStartTime;
 
             console.log('CSV PARSING COMPLETED');
 
+            
             // console.table({
             //     'Parsing Time': `${parseTime.toFixed(2)} ms`,
             //     'Records Parsed': newContacts.length
             // });
-
-            // Do not replace existing contacts with an empty CSV.
-            if (newContacts.length === 0) {
-                throw new Error('CSV contains no contact records.');
-            }
 
             // -------------------------------
             // INDEXEDDB SAVE BENCHMARK
@@ -162,23 +136,13 @@ export class LocalContactSearchService extends Dexie {
             const databaseStartTime = performance.now();
 
             // Replace existing contacts and save refresh metadata atomically.
+           // 5. Replace existing contacts in IndexedDB
             await this.transaction(
                 'rw',
                 this.contacts,
-                this.metadata,
                 async () => {
-
-                    // Remove old contacts.
-                    await this.contacts.clear();
-
-                    // Insert new contacts.
-                    await this.contacts.bulkAdd(newContacts);
-
-                    // Save the successful refresh timestamp.
-                    await this.metadata.put({
-                        key: 'lastCsvRefresh',
-                        value: Date.now()
-                    });
+                await this.contacts.clear();
+                await this.contacts.bulkAdd(parsedContacts);
                 }
             );
 
@@ -204,11 +168,12 @@ export class LocalContactSearchService extends Dexie {
                 'Parsing Time': `${parseTime.toFixed(2)} ms`,
                 'Database Save Time': `${databaseTime.toFixed(2)} ms`,
                 'Total Refresh Time': `${totalTime.toFixed(2)} ms`,
-                'Total Contacts': newContacts.length,
+                'Total Contacts': parsedContacts.length,
                 'CSV Size': `${fileSizeKB.toFixed(2)} KB`
             });
 
             console.log('==========================================');
+            return version;
 
         } catch (error) {
 
@@ -222,136 +187,231 @@ export class LocalContactSearchService extends Dexie {
 
     // Parse CSV text into Contact objects.
     // This parser expects the columns: name, phone.
-    private parseCsv(csv: string): Contact[] {
+    private parseCsv(csvText: string): Contact[] {
 
-        const lines = csv.replace(/^\uFEFF/, '').split(/\r?\n/);
+        const rows = csvText.trim().split(/\r?\n/);
 
-        // Read column names from the header.
-        const headers = lines[0]
-            .split(',')
-            .map(value => value.trim().toLowerCase());
-
-        const nameIndex = headers.indexOf('name');
-        const phoneIndex = headers.indexOf('phone');
-
-        if (nameIndex === -1 || phoneIndex === -1) {
-            throw new Error('CSV must contain name and phone columns.');
+        if (rows.length < 2) {
+            return [];
         }
 
-        // Convert each CSV row into a contact.
-        return lines.slice(1)
-            .filter(line => line.trim().length > 0)
-            .map(line => {
+        // Read headers from the first row
+        const headers = rows[0].split(',').map(header => header.trim());
 
-                const values = line.split(',');
+        // Ignore the CSV ID column
+        const validHeaders = headers.filter(
+            header => header.toLowerCase() !== 'id'
+        );
 
-                return {
-                    name: values[nameIndex]?.trim() ?? '',
-                    phone: values[phoneIndex]?.trim() ?? ''
-                };
-            })
-            .filter(contact => contact.name || contact.phone);
+        // Parse remaining rows
+        const contacts: Contact[] = rows.slice(1).map(row => {
+
+            const values = row.split(',');
+
+            const contact: Contact = {};
+
+            headers.forEach((header, index) => {
+
+                // Ignore ID column
+                if (header.toLowerCase() === 'id') {
+                    return;
+                }
+
+                contact[header] = values[index]?.trim() ?? '';
+            });
+
+            return contact;
+        });
+
+        // Store dynamic column names for the table
+        this.columnNames = validHeaders;
+
+        return contacts;
     }
 
     // Search both contact names and phone numbers in memory.
     // Measure how long each search takes.
     searchContacts(searchText: string): Contact[] {
 
-        // Start measuring before processing the search.
-        const searchStartTime = performance.now();
-
-        // Record the time at which the search was requested.
-        const searchStartedAt = new Date().toLocaleTimeString();
-
-        // Normalize the search text.
+        console.log("searchText :", searchText);
+         const startTime = performance.now();
         const query = searchText.trim().toLowerCase();
 
-        // Empty search should return no results.
         if (!query) {
             return [];
         }
 
-        // Remove spaces and symbols from phone search text.
-        const phoneQuery = query.replace(/\D/g, '');
+        const results =  this.cachedContacts.filter(contact => {
 
-        // Determine whether the input is suitable for phone searching.
-        const isPhoneQuery =
-            phoneQuery.length > 0 &&
-            /^[+\d\s().-]+$/.test(searchText.trim());
+            return Object.entries(contact).some(([key, value]) => {
 
-        // Check every contact in the in-memory array.
-        const results = this.cachedContacts.filter(contact => {
+                // Ignore internal IndexedDB ID
+                if (key.toLowerCase() === 'id') {
+                    return false;
+                }
 
-            // Check whether the name contains the search text.
-            const nameMatches =
-                contact.name.toLowerCase().includes(query);
+                //for contains search
+                // return String(value ?? '')
+                //     .toLowerCase()
+                //     .includes(query);
 
-            // Normalize the stored phone number.
-            const normalizedPhone =
-                contact.phone.replace(/\D/g, '');
+                
+                //for startswith search
+                return String(value ?? '')
+                    .toLowerCase()
+                    .startsWith(query);
 
-            // Check whether the phone contains the entered digits.
-            const phoneMatches =
-                isPhoneQuery &&
-                normalizedPhone.includes(phoneQuery);
+            });
 
-            // Match if either the name or phone number matches.
-            return nameMatches || phoneMatches;
         });
 
-        // Calculate total search execution time.
-        const searchTime = performance.now() - searchStartTime;
+        const endTime = performance.now();
+        const searchTime = endTime - startTime;
 
-        // Log the search benchmark.
-        console.groupCollapsed(
-            `CONTACT SEARCH: "${searchText}" | ${searchTime.toFixed(2)} ms`
-        );
+        console.table([{
+            SearchText: query,
+            TotalContacts: this.cachedContacts.length,
+            MatchedContacts: results.length,
+            SearchTimeMs: Number(searchTime.toFixed(3)),
+            SearchMode: 'Contains'
+        }]);
 
-        console.table({
-            'Search Text': searchText,
-            'Search Started At': searchStartedAt,
-            'Search Type': isPhoneQuery ? 'Name + Phone' : 'Name',
-            'Total Contacts Checked': this.cachedContacts.length,
-            'Matching Contacts': results.length,
-            'Search Execution Time': `${searchTime.toFixed(2)} ms`
-        });
-
-        console.groupEnd();
-
-        return results;
+    return results;
     }
 
     // Return the number of contacts currently loaded in memory.
-    getContactCount(): number {
-        return this.cachedContacts.length;
-    }
+    // getContactCount(): number {
+    //     return this.cachedContacts.length;
+    // }
 
     // Download the latest CSV and save it to IndexedDB.
-    async downloadAndRefreshContacts(csvUrl: string): Promise<void> {
-        await this.downloadAndSaveCsv(csvUrl);
+    async downloadAndRefreshContacts(csvUrl: string): Promise<number> {
+        return await this.downloadAndSaveCsv(csvUrl);
     }
 
     // Load contacts from IndexedDB into memory.
     async loadContactsIntoMemory(): Promise<Contact[]> {
 
-    console.log('Dexie database name:', this.name);
+        console.log('Dexie database name:', this.name);
 
-    this.checkIndexedDBAvailability();
+        this.checkIndexedDBAvailability();
 
-    this.cachedContacts = await this.contacts.toArray();
+        this.cachedContacts = await this.contacts.toArray();
 
-    console.log(
-        'Contacts loaded into memory:',
-        this.cachedContacts.length
+        console.log(
+            'Contacts loaded into memory:',
+            this.cachedContacts.length
+        );
+
+        return this.cachedContacts;
+    }
+
+    private checkIndexedDBAvailability(): void {
+
+        if (typeof indexedDB === 'undefined') {
+            throw new Error('IndexedDB is not available in this environment.');
+        }
+    }
+
+
+
+
+    // ------------------------------------------------
+    // Compare CSV headers and upgrade database
+    // ------------------------------------------------
+
+private async updateDatabaseVersion(
+    newHeaders: string[]
+): Promise<number> {
+
+    const previousHeadersRecord =
+        await this.metadata.get('csvSchemaHeaders');
+
+    const normalizedHeaders = newHeaders.map(
+        header => header.trim().toLowerCase()
     );
 
-    return this.cachedContacts;
-}
+    if (!previousHeadersRecord) {
+        await this.metadata.put({
+            key: 'csvSchemaHeaders',
+            value: JSON.stringify(normalizedHeaders)
+        });
 
-private checkIndexedDBAvailability(): void {
-
-    if (typeof indexedDB === 'undefined') {
-        throw new Error('IndexedDB is not available in this environment.');
+        return this.backendDB().version;
     }
+
+    const oldHeaders = JSON.parse(
+        String(previousHeadersRecord.value)
+    ) as string[];
+
+    const columnsChanged =
+        JSON.stringify(oldHeaders) !==
+        JSON.stringify(normalizedHeaders);
+
+    console.log('-----------------------------');
+    console.log('Headers changed:', columnsChanged);
+    console.log('Old headers:', oldHeaders);
+    console.log('New headers:', normalizedHeaders);
+    console.log('Current Dexie version:', this.verno);
+    console.log(
+        'Current IndexedDB version:',
+        this.backendDB().version
+    );
+
+    if (!columnsChanged) {
+        console.log('No upgrade required');
+        return this.backendDB().version;
+    }
+
+// Get the actual IndexedDB version, not Dexie's declared version.
+const currentIndexedDBVersion = this.backendDB().version;
+
+// Convert the next native version to Dexie's version format.
+const nextVersion = (currentIndexedDBVersion + 1) / 10;
+
+console.log('Current Dexie version:', this.verno);
+console.log('Current IndexedDB version:', currentIndexedDBVersion);
+console.log('Next Dexie version:', nextVersion);
+
+    console.log('Next Dexie version:', nextVersion);
+
+    // Close existing database connection
+    this.close();
+
+    // Declare the next database version
+    this.version(nextVersion).stores({
+        contacts: '++id',
+        metadata: 'key'
+    });
+
+    // Open the upgraded database
+    await this.open();
+
+    console.log('After upgrade - Dexie version:', this.verno);
+    console.log(
+        'After upgrade - IndexedDB version:',
+        this.backendDB().version
+    );
+
+    // Save the new headers
+    await this.metadata.put({
+        key: 'csvSchemaHeaders',
+        value: JSON.stringify(normalizedHeaders)
+    });
+
+    console.log('-----------------------------');
+
+    return this.backendDB().version;
 }
+
+    async checkDatabaseVersion(): Promise<number> {
+
+    await this.open();
+
+    console.log('Database name:', this.name);
+    console.log('Actual database version:', this.verno);
+
+    return this.verno;
+}
+
 }

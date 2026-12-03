@@ -1,10 +1,10 @@
 export interface Contact {
-    id?: number;
-    name: string;
-    phone: string;
+     id?: number; // Auto-generated IndexedDB ID
+
+  [key: string]: string | number | undefined;
 }
 
 export interface ContactMetadata {
     key: string;
-    value: number;
+    value:  string | number;
 }

@@ -1,17 +1,15 @@
-<p>csv works!</p>
+<p><b>INDEXDB USING DEXIE WITHOUT DYNAMIC FIELDS</b></p>
 
 
 <button (click)="readCsv()"> Read CSV </button>
 
-<h3>Search Contacts</h3>
-
 <input
   type="text"
-  placeholder="Enter name"
+  placeholder="Search Contact Name"
   #searchInput
   (input)="searchContacts(searchInput.value)"
 />
-<h3>Saved Contacts</h3>
+
 
 <table border="1" cellpadding="8">
     <thead>

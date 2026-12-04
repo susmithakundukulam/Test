@@ -1,0 +1,161 @@
+<p><b>INDEXDB USING DEXIE APPROACH 2 WITH DYNAMIC FIELDS</b></p>
+
+
+<div class="contact-container">
+
+    <!-- CSV Download Section -->
+    <div class="download-section">
+
+        <input
+            type="text"
+            [(ngModel)]="csvUrl"
+            [disabled]="downloading"
+            placeholder="Enter CSV URL"
+            class="csv-input"
+        />
+
+        <button
+            type="button"
+            (click)="downloadContacts()"
+            [disabled]="downloading">
+
+            {{ downloading ? 'Downloading...' : 'Download Contacts' }}
+
+        </button>
+
+    </div>
+
+
+    <!-- Loading -->
+    <div *ngIf="loading" class="info-message">
+        Loading contacts from IndexedDB...
+    </div>
+
+
+    <!-- Download Progress -->
+    <div *ngIf="downloading" class="info-message">
+        Downloading CSV and building search index...
+    </div>
+
+
+    <!-- Error -->
+    <div *ngIf="errorMessage" class="error-message">
+        {{ errorMessage }}
+    </div>
+
+
+    <!-- Contact Section -->
+    <div *ngIf="!loading && totalContacts > 0">
+
+        <!-- Search -->
+        <div class="search-section">
+
+            <input
+                type="text"
+                [ngModel]="searchText"
+                (ngModelChange)="onSearchChange($event)"
+                placeholder="Search by any field..."
+                class="search-input"
+            />
+
+            <button
+                type="button"
+                *ngIf="searchText"
+                (click)="clearSearch()">
+
+                Clear
+
+            </button>
+
+        </div>
+
+
+        <!-- Contact Information -->
+        <div class="contact-summary">
+
+            <span>
+                Total contacts: <strong>{{ totalContacts }}</strong>
+            </span>
+
+            <span *ngIf="searchText">
+                Search results:
+                <strong>{{ filteredContacts.length }}</strong>
+            </span>
+
+        </div>
+
+
+        <!-- Dynamic Contact Table -->
+        <div class="table-container">
+
+            <table>
+
+                <thead>
+
+                    <tr>
+
+                        <th *ngFor="let column of columnNames">
+                            {{ column }}
+                        </th>
+
+                    </tr>
+
+                </thead>
+
+
+                <tbody>
+
+                    <!-- Search results -->
+                    <ng-container *ngIf="searchText; else allContacts">
+
+                        <tr
+                            *ngFor="let contact of filteredContacts; trackBy: trackByContactId">
+
+                            <td *ngFor="let column of columnNames">
+                                {{ contact[column] }}
+                            </td>
+
+                        </tr>
+
+                        <tr *ngIf="filteredContacts.length === 0">
+
+                            <td [attr.colspan]="columnNames.length">
+                                No matching contacts found.
+                            </td>
+
+                        </tr>
+
+                    </ng-container>
+
+
+                    <!-- All contacts -->
+                    <ng-template #allContacts>
+
+                        <tr
+                            *ngFor="let contact of contacts; trackBy: trackByContactId">
+
+                            <td *ngFor="let column of columnNames">
+                                {{ contact[column] }}
+                            </td>
+
+                        </tr>
+
+                        <tr *ngIf="contacts.length === 0">
+
+                            <td [attr.colspan]="columnNames.length">
+                                No contacts available.
+                            </td>
+
+                        </tr>
+
+                    </ng-template>
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+    </div>
+
+</div>

@@ -1,0 +1,99 @@
+<p><b>INDEXDB USING NATIVEDB APPROACH 1 WITH DYNAMIC FIELDS</b></p>
+
+<div class="contact-container">
+
+  <div class="toolbar">
+
+    <button
+      type="button"
+      (click)="downloadContacts()"
+      [disabled]="isDownloading">
+
+      {{ isDownloading ? 'Downloading...' : 'Download Contacts' }}
+
+    </button>
+
+    <span>
+      Total Contacts: {{ totalContacts }}
+    </span>
+
+  </div>
+
+  <div *ngIf="errorMessage" class="error-message">
+    {{ errorMessage }}
+  </div>
+
+  <div *ngIf="isLoading">
+    Loading contacts...
+  </div>
+
+  <div *ngIf="!isLoading && contacts.length > 0">
+
+    <div class="search-container">
+
+      <input
+        type="text"
+        [(ngModel)]="searchText"
+        (ngModelChange)="onSearchChange()"
+        placeholder="Search by name, phone number or any field..."
+      />
+
+      <button
+        type="button"
+        (click)="clearSearch()">
+
+        Clear
+
+      </button>
+
+    </div>
+
+    <div class="result-info">
+      Search Results: {{ searchResults }}
+    </div>
+
+    <div class="table-container">
+
+      <table>
+
+        <thead>
+          <tr>
+            <th *ngFor="let header of headers">
+              {{ header }}
+            </th>
+          </tr>
+        </thead>
+
+        <tbody>
+
+          <tr
+            *ngFor="
+              let contact of filteredContacts;
+              trackBy: trackByContactId
+            ">
+
+            <td *ngFor="let header of headers">
+              {{ contact[header] }}
+            </td>
+
+          </tr>
+
+          <tr *ngIf="filteredContacts.length === 0">
+            <td [attr.colspan]="headers.length">
+              No matching contacts found.
+            </td>
+          </tr>
+
+        </tbody>
+
+      </table>
+
+    </div>
+
+  </div>
+
+  <div *ngIf="!isLoading && contacts.length === 0">
+    No contacts available. Please download the CSV.
+  </div>
+
+</div>

@@ -1,0 +1,64 @@
+
+.contact-container {
+  padding: 20px;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-bottom: 20px;
+}
+
+button {
+  padding: 9px 16px;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.search-container {
+  display: flex;
+  gap: 10px;
+  margin: 15px 0;
+}
+
+.search-container input {
+  width: 350px;
+  padding: 10px;
+}
+
+.result-info {
+  margin-bottom: 10px;
+  font-weight: 600;
+}
+
+.table-container {
+  width: 100%;
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  border: 1px solid #ddd;
+  padding: 10px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+th {
+  background: #f2f2f2;
+}
+
+.error-message {
+  color: #d32f2f;
+  margin: 10px 0;
+}

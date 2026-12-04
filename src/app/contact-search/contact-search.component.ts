@@ -55,7 +55,7 @@ constructor(
   // Initialize contacts and subscribe to search input changes.
   // Subscribe to search input and load existing contacts after rendering.
 ngOnInit(): void {
-
+ 
     this.searchInput$
         .pipe(
             debounceTime(150),
